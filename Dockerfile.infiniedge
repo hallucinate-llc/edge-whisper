@@ -1,0 +1,46 @@
+# Dockerfile for Edge Whisper - Real-time Speech Recognition
+FROM node:18-alpine AS builder
+
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --only=production
+
+COPY . .
+RUN npm run build
+
+# Final stage
+FROM node:18-alpine
+
+# Install runtime dependencies
+RUN apk add --no-cache \
+    ca-certificates \
+    curl \
+    bash \
+    ffmpeg
+
+# Create app user
+RUN adduser -D -s /bin/bash whisper
+
+WORKDIR /app
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/.next ./.next
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/node_modules ./node_modules
+COPY --chown=whisper:whisper . .
+
+# Create necessary directories
+RUN mkdir -p data logs && chown -R whisper:whisper /app
+
+USER whisper
+
+EXPOSE 3000 3001
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD curl -f http://localhost:3000/api/health || exit 1
+
+# Environment variables
+ENV NODE_ENV=production
+ENV PORT=3000
+
+CMD ["npm", "start"]
